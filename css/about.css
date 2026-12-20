@@ -8,6 +8,7 @@
 }
 
 .card {
+    box-sizing: content-box;
     background-color: var(--example-bg);
     border-radius: 15px;
 	box-shadow: var(--box-shadow-2);

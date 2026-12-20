@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>EKG Kettle CLI Terminal - Embedded Sandbox</title>
+  <style>
+    :root {
+      --bg: #0d0d0d;
+      --surface: #151515;
+      --border: #262626;
+      --text: #e5e5e5;
+      --accent: #4a9eff;
+      --warning: #ff9f4a;
+      --text-muted: #b2b2b2;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: ui-monospace, 'Cascadia Code', 'Source Code Pro', Menlo, Monaco, Consolas, monospace;
+      padding: 1rem;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    .disclaimer-banner {
+      background: rgba(255, 159, 74, 0.05);
+      border: 1px solid rgba(255, 159, 74, 0.2);
+      border-radius: 4px;
+      padding: 0.6rem 0.8rem;
+      font-size: 0.65rem;
+      color: var(--warning);
+      margin-bottom: 0.75rem;
+      line-height: 1.4;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .terminal-container {
+      flex: 1;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      box-shadow: inset 0 4px 20px rgba(0,0,0,0.5);
+      position: relative;
+    }
+
+    /* Bluetooth Status Active Layer Shield */
+    .lockout-overlay {
+      position: absolute;
+      inset: 0;
+      background: rgba(13, 13, 13, 0.85);
+      backdrop-filter: blur(2px);
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.7rem;
+      color: var(--warning);
+      text-transform: uppercase;
+      letter-spacing: 1.5px;
+      transition: opacity 0.3s ease, visibility 0.3s;
+    }
+
+    .terminal-container.connected .lockout-overlay {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .terminal-output {
+      flex: 1;
+      overflow-y: auto;
+      padding: 0.8rem;
+      font-size: 0.75rem;
+      line-height: 1.5;
+    }
+
+    .terminal-output::-webkit-scrollbar { width: 4px; }
+    .terminal-output::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.1); }
+
+    .line { margin-bottom: 0.25rem; white-space: pre-wrap; word-break: break-all; }
+    .line.input-echo { color: var(--accent); }
+    .line.system { color: var(--text-muted); }
+    .line.error { color: #f44336; }
+    .line.success { color: #4caf50; }
+
+    .input-row {
+      display: flex;
+      align-items: center;
+      padding: 0.5rem 0.8rem;
+      border-top: 1px solid var(--border);
+      background: rgba(0, 0, 0, 0.2);
+      position: relative;
+    }
+
+    .prompt {
+      color: var(--accent);
+      font-size: 0.75rem;
+      margin-right: 0.5rem;
+      user-select: none;
+    }
+
+    .input-wrapper {
+      position: relative;
+      flex: 1;
+      display: flex;
+      align-items: center;
+    }
+
+    .terminal-input, .autocomplete-hint {
+      width: 100%;
+      background: transparent;
+      border: none;
+      font-family: inherit;
+      font-size: 0.75rem;
+      color: transparent;
+      caret-color: var(--text);
+      outline: none;
+      line-height: 1.2;
+    }
+
+    .terminal-input {
+      color: var(--text);
+      position: relative;
+      z-index: 2;
+    }
+
+    .autocomplete-hint {
+      color: #3a3a3a;
+      position: absolute;
+      left: 0;
+      top: 0;
+      z-index: 1;
+      pointer-events: none;
+      white-space: pre;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="disclaimer-banner">
+    <strong>WARNING:</strong> This console interface is provided strictly for educational purposes only.
+  </div>
+
+  <div class="terminal-container" id="terminal-chassis">
+    <div class="lockout-overlay" id="overlay">Awaiting Link Signal (Connect via Main Control Block Above)</div>
+
+    <div class="terminal-output" id="output">
+      <div class="line system">KETTLE-OS CORE v1.1.76SSP-STABLE</div>
+      <div class="line system">TTY pipeline ready. Type 'help' to render all firmware endpoints.</div>
+      <div class="line system">Use [TAB] or [Right Arrow] to complete parameters.</div>
+    </div>
+    
+    <div class="input-row">
+      <span class="prompt">kettle$</span>
+      <div class="input-wrapper">
+        <input type="text" class="autocomplete-hint" id="hint" readonly tabindex="-1">
+        <input type="text" class="terminal-input" id="input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" disabled>
+      </div>
+    </div>
+  </div>
+
+<script>
+  const output = document.getElementById('output');
+  const input = document.getElementById('input');
+  const hint = document.getElementById('hint');
+  const chassis = document.getElementById('terminal-chassis');
+
+  let responseBuffer = ''; // Buffer to assemble fragmented BLE MTU packets
+
+  window.parent.postMessage({ type: 'resize', id: 'terminal-frame', height: 450 }, '*');
+
+  // Unified real key-value dictionary parsed straight from the hardware help command
+  const COMMAND_REGISTRY = {
+    'reset': 'reset microcontroller execution pipeline',
+    'state': 'print current telemetry state',
+    'statesave': 'save state after given time (ms)',
+    'prtsaved': 'print saved state buffer',
+    'setstate': 'set configuration state parameter',
+    'ss': 'set configuration state parameter (shorthand)',
+    'shot': 'print screen capture matrix metadata',
+    'refresh': 'refresh liquid crystal graphical interface context',
+    'sleepms': 'sleep processing task for given time ms',
+    'setsetting': 'setsetting name integer_value',
+    'setsettingd': 'setsetting name double_value',
+    'setsettings': 'setsetting name string_value',
+    'setsettingb': 'setsetting name hexstring',
+    'clrsettings': 'delete all stored non-volatile system settings',
+    'prtsettings': 'print structural system configuration metrics',
+    'prts': 'print structural system configuration metrics (shorthand)',
+    'prtclock': 'print real-time tracking clock values',
+    'setclock': 'setclock hour min [sec]',
+    'incclock': 'increment clock minutes counter register',
+    'incticks': 'increase low-level kernel tick counts',
+    'setanalog': 'set clock mode = analog visualization layout',
+    'setdigital': 'set clock mode = digital visualization layout',
+    'setaltitudem': 'set altitude metrics configuration bounds (meters)',
+    'setaltitudef': 'set altitude metrics configuration bounds (feet)',
+    'setunitsc': 'set hardware units to Celsius temperature metrics',
+    'setunitsf': 'set hardware units to Fahrenheit temperature metrics',
+    'fwinfo': 'print embedded binary firmware target descriptions',
+    'setpart': 'set active boot partition identification name',
+    'eraseotherpart': 'erase non-current inactive OTA update region partition',
+    'heapprt': 'print system memory allocator heap metrics information',
+    'lvglinfo': 'print light and versatile graphics library memory profiles',
+    'lvglpon': 'enable graphics memory allocator printing loops',
+    'lvglpoff': 'disable graphics memory allocator printing loops',
+    'logprt': 'print tiny real-time internal kernel tracing logger trace',
+    'gpioset': 'gpioset * 1 or gpioset * 0 register overriding',
+    'heaton': 'set GPIO HEAT element gate high (engage primary relay)',
+    'heatoff': 'set GPIO HEAT element gate low (disengage primary relay)',
+    'warmon': 'set GPIO WARM configuration loop high',
+    'warmoff': 'set GPIO WARM configuration loop low',
+    'warmduty': 'enable WARM modulation cycle using duty cycle percentages',
+    'rmtflt': 'set internal ring modular transceiver filtering bounds',
+    'pwmprt': 'print pulse width modulation registry variables',
+    'temp': 'print temperature trackers min/max/average metrics',
+    'tstprd': 'set temperature analytics notification period ms',
+    'buz': 'buz freq_hz duty_13_bit dur_ms or buz sos - run audio synthesis',
+    'wifiprt': 'print local network infrastructure station configuration profiles',
+    'wifierase': 'erase softAP wireless interface security metrics',
+    'wifisappw': 'enter/save softAP initialization security passphrase string',
+    'wifistapw': 'enter/save client station initialization authentication password',
+    'wifistassid': 'enter/save target wireless access point SSID mapping credentials',
+    'wifioff': 'kill active station radio configuration interface layer',
+    'wifion': 'boot active station radio configuration interface layer',
+    'wifisap': 'start wireless transceiver local network softap ecosystem mode',
+    'wifista': 'start wireless transceiver standard client station pipeline mode',
+    'provreset': 'reset WiFi config parameters (forget wireless upstream AP mappings)',
+    'mdns': 'start multicast DNS service naming broadcasts',
+    'blesec': 'start bluetooth low energy transport layer verification security protocol',
+    'bleen': 'enable and spin up peripheral BLE GATT communication profiles',
+    'bledis': 'disable and suspend peripheral BLE GATT communication profiles',
+    'iot': 'test cloud endpoints connectivity pipeline logic',
+    'httpdwn': 'httpdwn url: download tracking asset via standard HTTP protocol and drop',
+    'httpfw': 'httpfw: download/install alternative OTA flash binary image over HTTP request',
+    'httptest': 'httptest: verify validation certificates of target web servers secure layout',
+    '1': 'emulate execution click event of hardware input push-button 1',
+    '1d': 'emulate down state tracking toggle of hardware input push-button 1',
+    '1u': 'emulate up state tracking toggle of hardware input push-button 1',
+    '2': 'emulate execution click event of hardware input push-button 2',
+    '2d': 'emulate down state tracking toggle of hardware input push-button 2',
+    '2u': 'emulate up state tracking toggle of hardware input push-button 2',
+    'q': 'rotate control dial input node array to the left',
+    'w': 'rotate control dial input node array to the right',
+    'left': 'rotate control dial input node array to the left (alternative mapping)',
+    'right': 'rotate control dial input node array to the right (alternative mapping)',
+    'bc': 'print system button cumulative click count data counters',
+    'read_adc': 'read analog to digital converter voltage register matrices',
+    'temp_offset': 'read structural temperature calibration bias registers',
+    'adcsamples': 'query sample evaluation rate configuration of structural ADCs',
+    'set_period': 'set hardware PWM duty generation period timers in seconds',
+    'max_duty': 'set triac element safe boundary maximum current load constraints',
+    'min_duty': 'set triac element safe boundary minimum current load constraints',
+    'clear': 'wipe local screen terminal trace buffer storage',
+    'help': 'display firmware configuration dictionary endpoints parameters'
+  };
+
+  const COMMAND_NAMES = Object.keys(COMMAND_REGISTRY);
+
+  function writeLine(text, type = '') {
+    const line = document.createElement('div');
+    line.className = `line ${type}`;
+    line.textContent = text;
+    output.appendChild(line);
+    output.scrollTop = output.scrollHeight;
+  }
+
+  function updateAutocomplete() {
+    const val = input.value;
+    if (!val) {
+      hint.value = '';
+      return;
+    }
+
+    const typedToken = val.toLowerCase().split(/\s+/)[0];
+    const match = COMMAND_NAMES.find(cmd => cmd.startsWith(typedToken));
+    
+    if (match && match !== typedToken && val.split(/\s+/).length <= 1) {
+      hint.value = val + match.slice(val.length);
+    } else {
+      hint.value = '';
+    }
+  }
+
+  function executeCommand(rawCmd) {
+    const cmd = rawCmd.trim();
+    if (!cmd) return;
+
+    writeLine(`kettle$ ${cmd}`, 'input-echo');
+
+    const lowerCmd = cmd.toLowerCase();
+    const parts = lowerCmd.split(/\s+/);
+    const baseCmd = parts[0];
+
+    if (baseCmd === 'clear') {
+      output.innerHTML = '';
+      return;
+    }
+
+    // Local override removed so "help" naturally routes to hardware endpoints
+    if (COMMAND_REGISTRY[baseCmd] !== undefined) {
+      // Dispatches the command upwards through the document frame infrastructure to connect.js
+      window.parent.postMessage({ type: 'cmd', cmd: lowerCmd }, '*');
+    } else {
+      writeLine(`"${baseCmd}" not found. Type "help".`, 'error');
+    }
+  }
+
+  input.addEventListener('input', updateAutocomplete);
+
+  input.addEventListener('keydown', (e) => {
+    if ((e.key === 'Tab' || e.key === 'ArrowRight') && hint.value) {
+      if (e.key === 'Tab' || input.selectionStart === input.value.length) {
+        e.preventDefault();
+        input.value = hint.value;
+        updateAutocomplete();
+      }
+    } else if (e.key === 'Enter') {
+      const cmd = input.value;
+      input.value = '';
+      hint.value = '';
+      executeCommand(cmd);
+    }
+  });
+
+  chassis.addEventListener('click', () => {
+    if (chassis.classList.contains('connected')) {
+      input.focus();
+    }
+  });
+
+  // --- Bluetooth Coordination Message Handlers ---
+  window.addEventListener('message', (e) => {
+    if (!e.data) return;
+
+    if (e.data.type === 'connected') {
+      chassis.classList.add('connected');
+      input.removeAttribute('disabled');
+      writeLine(`Connected to ${e.data.name}`, 'success');
+    } else if (e.data.type === 'disconnected') {
+      chassis.classList.remove('connected');
+      input.setAttribute('disabled', 'true');
+      writeLine('Link broken. Active GATT abstraction engine dropped back to standby.', 'error');
+      input.blur();
+    } else if (e.data.type === 'hardware-response') {
+      // Stream chunks are assembled by line endings to avoid UI fracturing
+      responseBuffer += e.data.text;
+      if (responseBuffer.includes('\n')) {
+        const lines = responseBuffer.split(/\r?\n/);
+        responseBuffer = lines.pop(); // Save trailing unfinished fragments
+        lines.forEach(l => {
+          if (l.trim()) writeLine(l, 'system');
+        });
+      }
+    }
+  });
+</script>
+</body>
+</html>

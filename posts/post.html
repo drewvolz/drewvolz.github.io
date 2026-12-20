@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Post by Drew Volz" />
+    <title>Post | Drew Volz</title>
+    <link rel="shortcut icon" type="image/png" href="../images/icon.png" />
+    <link
+      rel="alternate"
+      type="application/rss+xml"
+      title="Drew Volz Post RSS"
+      href="./rss.xml"
+    />
+    <link
+      href="https://fonts.googleapis.com/css?family=Lato:100,300,400,700|Montserrat"
+      rel="stylesheet"
+      type="text/css"
+    />
+    <link rel="stylesheet" href="../css/global.css" type="text/css" />
+    <link rel="stylesheet" href="../css/styles.css" type="text/css" />
+    <link rel="stylesheet" href="../css/post.css" type="text/css" />
+    <script
+      src="https://kit.fontawesome.com/6089543b42.js"
+      crossorigin="anonymous"
+    ></script>
+    <script data-selector="pre code" data-theme="tokyo-night" src="https://cdn.jsdelivr.net/npm/@arborium/arborium@2/dist/arborium.iife.js"></script>
+  </head>
+  <!-- DEV-ONLY: Live reload client -->
+  <script>
+    // Only run in dev (localhost)
+    if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
+      (function() {
+        const ws = new WebSocket('ws://localhost:35729');
+        ws.onmessage = function(event) {
+          if (event.data === 'reload') {
+            location.reload();
+          }
+        };
+        ws.onclose = function() {
+          // Try to reconnect after 1s
+          setTimeout(() => location.reload(), 1000);
+        };
+      })();
+    }
+  </script>
+  <body>
+    <div class="grid-container">
+      <div class="main post-main">
+        <header class="post-header">
+          <a href="./" class="back-link"
+            ><i class="fas fa-arrow-left"></i> All Posts</a
+          >
+        </header>
+
+        <article class="post-article" id="post-article"></article>
+
+        <div class="post-not-found" id="post-not-found" style="display: none">
+          <h1>Post Not Found</h1>
+          <p>The post you're looking for doesn't exist.</p>
+          <a href="./">Back to all posts</a>
+        </div>
+      </div>
+
+      <section class="about site-footer">
+      <ul class="navigation">
+          <li><a title="GitHub" href="https://github.com/drewvolz" target="_blank"><i class="fab fa-github"></i></a></li>
+          <li><a title="LinkedIn" href="https://www.linkedin.com/in/drew-volz" target="_blank"><i class="fab fa-linkedin"></i></a></li>
+          <li><a title="Email" href="mailto:contact@drewvolz.com"><i class="fas fa-envelope"></i></a></li>
+          <li><a title="Resume" href="../Drew_Volz_Resume.pdf" target="_blank"><i class="fas fa-file-alt"></i></a></li>
+          <li><a title="Posts" href="/posts"><i class="fas fa-newspaper"></i></a></li>
+      </ul>
+      </section>
+    </div>
+
+    <script src="../script/post.js"></script>
+    <script src="../content/kettle/connect.js" ></script>
+  </body>
+</html>

@@ -1,0 +1,1006 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0, viewport-fit=cover">
+    <title>KettleKeys</title>
+    <script src="midi.js"></script>
+    <style>
+        :root {
+            --bg: #1a1a1a;
+            --surface: #2d2d2d;
+            --text: #f5f5f5;
+            --text-muted: #666;
+            --accent: #4a9eff;
+            --accent-glow: rgba(74, 158, 255, 0.3);
+            --standby: #ff9f4a;
+            --standby-glow: rgba(255, 159, 74, 0.2);
+            --white-key: #f8f8f8;
+            --white-key-active: #d0e8ff;
+            --black-key: #1a1a1a;
+            --black-key-active: #3a5a7a;
+            --success: #4caf50;
+            --error: #f44336;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            -webkit-tap-highlight-color: transparent;
+            -webkit-user-select: none;
+            user-select: none;
+            touch-action: manipulation;
+        }
+
+        @keyframes scanline {
+            0% { transform: translateY(-100%); opacity: 0; }
+            50% { opacity: 0.05; }
+            100% { transform: translateY(100%); opacity: 0; }
+        }
+
+        @keyframes powerup {
+            0% { background: var(--accent); opacity: 1; }
+            100% { background: transparent; opacity: 0; }
+        }
+
+        body {
+            font-family: ui-monospace, 'Cascadia Code', 'Source Code Pro', Menlo, Monaco, Consolas, monospace;
+            background: var(--bg);
+            color: var(--text);
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            border: 1px solid #2d2d2d;
+        }
+
+        .chassis-header {
+            font-size: 0.6rem;
+            padding: 0.4rem 0.75rem;
+            background: rgba(0,0,0,0.4);
+            border-bottom: 1px solid #2d2d2d;
+            color: var(--text-muted);
+            letter-spacing: 1px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            z-index: 10;
+        }
+
+        .power-flash {
+            position: absolute;
+            inset: 0;
+            z-index: 100;
+            pointer-events: none;
+            display: none;
+        }
+        .power-flash.active { display: block; animation: powerup 0.6s ease-out forwards; }
+
+        .session { 
+            position: relative;
+            flex: 1; 
+            display: flex; 
+            flex-direction: column; 
+            min-height: 0; 
+            transition: all 0.4s ease;
+            filter: sepia(0.5) saturate(0.5) brightness(0.7);
+        }
+        .session.active { filter: none; }
+
+        .session::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(transparent, var(--standby), transparent);
+            height: 100%;
+            width: 100%;
+            animation: scanline 4s infinite linear;
+            pointer-events: none;
+            z-index: 20;
+        }
+        .session.active::before { display: none; }
+
+        header {
+            padding: 0.25rem 0.75rem;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            border-bottom: 1px solid rgba(255,255,255,0.06);
+            flex-shrink: 0;
+        }
+
+        .session-title {
+            font-size: 0.75rem;
+            font-weight: 600;
+            color: var(--text-muted);
+            letter-spacing: 0.5px;
+            text-transform: uppercase;
+        }
+
+        .header-right { display: flex; align-items: center; gap: 0.75rem; }
+
+        .param-control {
+            display: inline-flex;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 2px;
+            font-size: 0.6rem;
+            color: var(--text-muted);
+            font-weight: 600;
+        }
+        
+        .param-label-row {
+            display: flex;
+            justify-content: space-between;
+            width: 130px;
+        }
+
+        .wave-status {
+            color: var(--accent);
+            font-weight: bold;
+        }
+
+        .param-control input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 130px;
+            background: rgba(0, 0, 0, 0.4);
+            height: 6px;
+            border-radius: 3px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            outline: none;
+            cursor: pointer;
+        }
+
+        .param-control input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: var(--accent);
+            box-shadow: 0 0 4px var(--accent);
+        }
+
+        .param-control input[type="range"]::-moz-range-thumb {
+            width: 12px;
+            height: 12px;
+            border: none;
+            border-radius: 50%;
+            background: var(--accent);
+            box-shadow: 0 0 4px var(--accent);
+        }
+
+        .status-badge {
+            font-size: 0.6rem;
+            padding: 0.15rem 0.5rem;
+            border-radius: 4px;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.25rem;
+            background: green;
+            border: 1px solid #333;
+            color: white;
+            text-transform: uppercase;
+        }
+        .status-badge.connected { 
+            background: rgba(76,175,80,0.1); 
+            color: var(--success); 
+            border-color: rgba(76,175,80,0.2);
+        }
+
+        .midi-status {
+            font-size: 0.6rem;
+            padding: 0.15rem 0.4rem;
+            border-radius: 10px;
+            background: rgba(74,158,255,0.15);
+            color: var(--accent);
+            cursor: pointer;
+            display: none;
+        }
+
+        .midi-panel { display: none; padding: 0.5rem 0.75rem; border-bottom: 1px solid rgba(255,255,255,0.06); }
+        .midi-panel.visible { display: block; }
+        .midi-device-list { display: flex; flex-direction: column; gap: 0.3rem; margin-bottom: 0.5rem; }
+        .midi-device { display: flex; align-items: center; gap: 0.5rem; font-size: 0.75rem; color: var(--text-muted); }
+        .midi-device input[type="checkbox"] { accent-color: var(--accent); }
+        .midi-device-label { flex: 1; }
+        .midi-no-devices { font-size: 0.75rem; color: var(--text-muted); font-style: italic; margin-bottom: 0.5rem; }
+
+        .debug-bar {
+            font-size: 0.65rem;
+            font-family: monospace;
+            color: var(--text-muted);
+            background: rgba(0,0,0,0.3);
+            padding: 0.2rem 0.75rem;
+            border-bottom: 1px solid rgba(255,255,255,0.04);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            flex-shrink: 0;
+        }
+
+        .note-trail { flex: 1; width: 100%; min-height: 0; }
+
+        @keyframes smoke-rise {
+            0%   { opacity: 0.7; transform: translateY(0) scale(0.4); }
+            30%  { opacity: 0.5; transform: translateY(-20px) scale(1); }
+            60%  { opacity: 0.2; transform: translateY(-45px) scale(1.5); }
+            100% { opacity: 0;   transform: translateY(-70px) scale(2); }
+        }
+        .smoke-particle {
+            position: absolute; top: -4px;
+            width: 16px; height: 16px; border-radius: 50%;
+            pointer-events: none;
+            animation: smoke-rise 0.9s ease-out forwards;
+            filter: blur(8px); z-index: 10;
+        }
+
+        .keyboard-container { flex: 1; display: flex; flex-direction: column; position: relative; min-height: 0; }
+        .keyboard-row { display: flex; flex-direction: row; align-items: flex-end; justify-content: center; flex-shrink: 0; }
+
+        .octave-btn {
+            background: var(--surface); color: var(--text-muted);
+            border: 1px solid rgba(255,255,255,0.1);
+            padding: 1.5rem 0.5rem; font-size: 0.75rem; cursor: pointer;
+            flex-shrink: 0; transition: background 0.15s, color 0.15s;
+            min-width: 2.5rem; text-align: center; line-height: 1.3; align-self: stretch;
+        }
+        .octave-btn:hover   { background: rgba(255,255,255,0.1); color: var(--text); }
+        .octave-btn:active  { background: var(--accent); color: white; }
+        .octave-btn:disabled { opacity: 0.3; pointer-events: none; }
+
+        .keyboard { position: relative; display: flex; flex: 1; }
+        .white-keys { display: flex; flex: 1; gap: 2px; }
+
+        .white-key {
+            flex: 1; min-width: 0; height: 180px;
+            background: linear-gradient(to bottom, var(--white-key) 0%, #e8e8e8 100%);
+            border: 1px solid #ccc; border-bottom: none;
+            display: flex; flex-direction: column; justify-content: flex-end;
+            align-items: center; padding-bottom: 8px; cursor: pointer;
+            transition: background 0.05s, box-shadow 1.5s ease-out; position: relative;
+        }
+        .white-key.active { background: linear-gradient(to bottom, var(--white-key-active) 0%, #a8c8f0 100%); }
+        .white-key.glow   { transition: box-shadow 0s; }
+        .white-key .label { font-size: clamp(10px,2vw,14px); color: #666; font-weight: 500; }
+        .white-key .hint  { font-size: clamp(8px,1.5vw,11px); color: #999; margin-top: 2px; }
+
+        .black-keys { position: absolute; top: 0; left: 0; right: 0; height: 0; pointer-events: none; }
+        .black-key {
+            height: 110px;
+            background: linear-gradient(to bottom, #3a3a3a 0%, var(--black-key) 100%);
+            border-radius: 0 0 3px 3px; position: absolute; z-index: 1;
+            cursor: pointer; pointer-events: auto;
+            display: flex; flex-direction: column; justify-content: flex-end;
+            align-items: center; padding-bottom: 6px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+            transition: background 0.05s, box-shadow 1.5s ease-out;
+        }
+        .black-key.active { background: linear-gradient(to bottom, #5a7a9a 0%, var(--black-key-active) 100%); }
+        .black-key.glow   { transition: box-shadow 0s; }
+        .black-key .label { font-size: clamp(8px,1.5vw,11px); color: #888; }
+        .black-key .hint  { font-size: clamp(7px,1.2vw,9px); color: #666; margin-top: 1px; }
+
+        .instructions { text-align: center; padding: 0.5rem 1rem; color: var(--text-muted); font-size: 0.8rem; flex-shrink: 0; }
+
+        @media (max-width: 600px) { .lobby h1 { font-size: 1.5rem; } .instructions { display: none; } }
+        @media (max-height: 500px) and (orientation: landscape) {
+            header { padding: 0.3rem 0.75rem; }
+            .white-key { height: 120px; } .black-key { height: 75px; }
+        }
+    </style>
+</head>
+<body>
+<div class="power-flash" id="flash"></div>
+<div class="chassis-header">
+    <span>SYNTHESIZER</span>
+    <span id="status-tag">STANDBY</span>
+</div>
+
+<div class="session" id="session" style="pointer-events: none;">
+    <header style="padding: 0.25rem 0.75rem;">
+        <span class="session-title" id="session-title">KettleKeys</span>
+        <div class="header-right">
+            <div class="param-control">
+                <div class="param-label-row">
+                    <span>DUTY:</span>
+                    <span class="wave-status" id="wave-status">500</span>
+                </div>
+                <input type="range" id="wave-slider" min="1" max="16250" step="1" value="500">
+            </div>
+            <span class="midi-status" id="midi-status">MIDI</span>
+        </div>
+    </header>
+    <div class="midi-panel" id="midi-panel">
+        <div class="midi-device-list" id="midi-device-list"></div>
+    </div>
+    <div class="keyboard-container">
+        <canvas class="note-trail" id="note-trail"></canvas>
+        <div class="keyboard-row">
+            <button class="octave-btn" id="octave-down"></button>
+            <div class="keyboard" id="keyboard"></div>
+            <button class="octave-btn" id="octave-up"></button>
+        </div>
+    </div>
+    <div class="instructions" style="padding: 0.25rem 1rem; font-size: 0.7rem;">Z–M · Q–U · sharps: S D G H J / 2 3 5 6 7</div>
+</div>
+
+<script>
+// ─── BLE constants ───────────────────────────────────────────────────────────
+const SERVICE_UUID  = '7aebf330-6cb1-46e4-b23b-7cc2262c605e';
+const CLI_CHAR_UUID = '2291c4b6-5d7f-4477-a88b-b266edb97142';
+
+// ─── Pitches ─────────────────────────────────────────────────────────────────
+const PITCH = {
+    C1:33, Cs1:35, D1:37, Ds1:39, E1:41, F1:44, Fs1:46, G1:49, Gs1:52, A1:55, As1:58, B1:62,
+    C2:65, Cs2:69, D2:73, Ds2:78, E2:82, F2:87, Fs2:93, G2:98, Gs2:104, A2:110, As2:117, B2:123,
+    C3:131, Cs3:139, D3:147, Ds3:156, E3:165, F3:175, Fs3:185, G3:196, Gs3:208, A3:220, As3:233, B3:247,
+    C4:262, Cs4:277, D4:294, Ds4:311, E4:330, F4:349, Fs4:370, G4:392, Gs4:415, A4:440, As4:466, B4:494,
+    C5:523, Cs5:554, D5:587, Ds5:622, E5:659, F5:698, Fs5:740, G5:784, Gs5:831, A5:880, As5:932, B5:988,
+    C6:1047, Cs6:1109, D6:1175, Ds6:1245, E6:1319, F6:1397, Fs6:1480, G6:1568, Gs6:1661, A6:1760, As6:1865, B6:1976,
+    C7:2093, Cs7:2217, D7:2349, Ds7:2489, E7:2637, F7:2794, Fs7:2960, G7:3136, Gs7:3322, A7:3520, As7:3729, B7:3951,
+    C8:4186, Cs8:4435, D8:4699, Ds8:4978, E8:5274, F8:5588, Fs8:5920, G8:6272, Gs8:6645, A8:7040, As8:7459, B8:7902
+};
+
+const DEFAULT_DURATION = 150;
+
+// ─── State ───────────────────────────────────────────────────────────────────
+let cliChar    = null;
+let bleDevice  = null;
+let activeNotes = new Set();
+const waveSlider = document.getElementById('wave-slider');
+const waveStatus = document.getElementById('wave-status');
+let activeBuiltinTimeouts = [];
+
+function updateWaveStatus() {
+    if (waveStatus) {
+        waveStatus.textContent = waveSlider.value;
+    }
+}
+waveSlider.addEventListener('input', updateWaveStatus);
+updateWaveStatus();
+
+function sendNote(frequency, durationMs = DEFAULT_DURATION) {
+    if (frequency === 0) return;
+    const currentVal = parseInt(waveSlider.value, 10);
+    const cmd = `buz ${frequency} ${currentVal} ${durationMs}`;
+    window.parent.postMessage({ type: 'cmd', cmd: cmd }, '*');
+}
+
+const sessionEl = document.getElementById('session');
+const statusTag = document.getElementById('status-tag');
+const flash     = document.getElementById('flash');
+const activeTimeouts = {};
+
+function highlightKeyByFrequency(freq, durationMs) {
+    const noteMap = {
+        262: 'C4', 277: 'C#4', 294: 'D4', 311: 'D#4', 330: 'E4', 349: 'F4', 370: 'F#4', 392: 'G4', 415: 'G#4', 440: 'A4', 466: 'A#4', 494: 'B4',
+        523: 'C5', 554: 'C#5', 587: 'D5', 622: 'D#5', 659: 'E5', 698: 'F5', 740: 'F#5', 784: 'G5', 831: 'G#5', 880: 'A5', 932: 'A#5', 988: 'B5',
+        1047: 'C6', 1109: 'C#6', 1175: 'D6', 1245: 'D#6', 1319: 'E6', 1397: 'F6', 1480: 'F#6', 1568: 'G6'
+    };
+
+    let closestNote = null;
+    let minDiff = Infinity;
+    for (const [keyFreq, noteName] of Object.entries(noteMap)) {
+        const diff = Math.abs(parseInt(keyFreq, 10) - freq);
+        if (diff < minDiff && diff < 30) {
+            minDiff = diff;
+            closestNote = noteName;
+        }
+    }
+
+    if (!closestNote) return;
+    const keyEl = document.querySelector(`[data-note="${closestNote}"]`);
+    if (!keyEl) return;
+
+    if (activeTimeouts[closestNote]) {
+        clearTimeout(activeTimeouts[closestNote]);
+    }
+
+    keyEl.classList.add('active');
+    activeTimeouts[closestNote] = setTimeout(() => {
+        keyEl.classList.remove('active');
+        delete activeTimeouts[closestNote];
+    }, durationMs);
+}
+
+function clearBuiltinVisualSequence() {
+    activeBuiltinTimeouts.forEach(clearTimeout);
+    activeBuiltinTimeouts = [];
+    document.querySelectorAll('.white-key.active, .black-key.active').forEach(el => el.classList.remove('active'));
+}
+
+function playBuiltinVisualSequence(cmd) {
+    clearBuiltinVisualSequence();
+    
+    let sequence = [];
+    
+    if (cmd === 'buz chime') {
+        sequence = [
+            { time: 0,   freq: PITCH.C6, dur: 180 },
+            { time: 250, freq: PITCH.F5, dur: 350 }
+        ];
+    } else if (cmd === 'buz sos') {
+        sequence = [
+            { time: 0,    freq: PITCH.E5, dur: 110 }, 
+            { time: 240,  freq: PITCH.E5, dur: 110 }, 
+            { time: 480,  freq: PITCH.E5, dur: 110 },
+            { time: 880,  freq: PITCH.E5, dur: 320 }, 
+            { time: 1320, freq: PITCH.E5, dur: 320 }, 
+            { time: 1760, freq: PITCH.E5, dur: 320 },
+            { time: 2240, freq: PITCH.E5, dur: 110 }, 
+            { time: 2480, freq: PITCH.E5, dur: 110 }, 
+            { time: 2720, freq: PITCH.E5, dur: 110 }
+        ];
+    } else if (cmd === 'buz rick') {
+        sequence = [
+            { time: 0,    freq: PITCH.C5, dur: 190 }, 
+            { time: 280,  freq: PITCH.D5, dur: 190 },
+            { time: 560,  freq: PITCH.F5, dur: 190 }, 
+            { time: 840,  freq: PITCH.D5, dur: 190 },
+            { time: 1120, freq: PITCH.A5, dur: 250 }, 
+            { time: 1520, freq: PITCH.A5, dur: 250 },
+            { time: 1920, freq: PITCH.G5, dur: 800 },
+            { time: 2900, freq: PITCH.C5, dur: 190 }, 
+            { time: 3180, freq: PITCH.D5, dur: 190 },
+            { time: 3460, freq: PITCH.F5, dur: 190 }, 
+            { time: 3740, freq: PITCH.D5, dur: 190 },
+            { time: 4020, freq: PITCH.G5, dur: 250 }, 
+            { time: 4420, freq: PITCH.G5, dur: 250 },
+            { time: 4820, freq: PITCH.F5, dur: 600 }
+        ];
+    }
+
+    sequence.forEach(note => {
+        const tid = setTimeout(() => {
+            pushTrailEvent(note.freq, ACCENT_COLOR);
+            highlightKeyByFrequency(note.freq, note.dur);
+            const name = freqToNote[note.freq];
+            if (name) {
+                const el = document.querySelector(`[data-note="${name}"]`);
+                if (el) { spawnSmoke(el, ACCENT_COLOR); glowKey(el, ACCENT_COLOR); }
+            }
+        }, note.time);
+        activeBuiltinTimeouts.push(tid);
+    });
+}
+
+window.addEventListener('message', async (e) => {
+    if (!e.data) return;
+
+    if (e.data.type === 'terminal-note') {
+        highlightKeyByFrequency(e.data.freq, e.data.duration);
+    }
+    
+    if (e.data.type === 'keydown' && e.data.freq) {
+        highlightKeyByFrequency(e.data.freq, e.data.duration || 250);
+    }
+
+    if (e.data.type === 'play-builtin-visual') {
+        playBuiltinVisualSequence(e.data.cmd);
+    }
+
+    if (e.data.type === 'stop-builtin-visual' || e.data.cmd === 'buz stop') {
+        clearBuiltinVisualSequence();
+    }
+
+    if (e.data.type === 'connected') {
+        document.getElementById('session-title').textContent = e.data.name || 'KettleKeys';
+        sessionEl.classList.add('active');
+        sessionEl.style.pointerEvents = 'auto';
+        statusTag.textContent = 'CONNECTED';
+        statusTag.style.color = 'var(--accent)';
+
+        flash.classList.add('active');
+        setTimeout(() => flash.classList.remove('active'), 600);
+
+        window.parent.postMessage({ type: 'resize', id: 'kettlekeys-frame', height: 400 }, '*');
+
+        setupKeyboardListeners();
+        initMIDI();
+        requestAnimationFrame(() => {
+            positionBlackKeys();
+            buildKeyPositionMap();
+            startTrailLoop();
+        });
+
+    } else if (e.data.type === 'disconnected') {
+        sessionEl.classList.remove('active');
+        sessionEl.style.pointerEvents = 'none';
+        statusTag.textContent = 'STANDBY';
+        statusTag.style.color = '';
+        clearBuiltinVisualSequence();
+        window.parent.postMessage({ type: 'resize', id: 'kettlekeys-frame', height: 320 }, '*');
+    } else if (e.data.type === 'keydown' || e.data.type === 'keyup') {
+        document.dispatchEvent(new KeyboardEvent(e.data.type, e.data));
+    } else if (e.data.type === 'play-midi-url') {
+        clearBuiltinVisualSequence();
+        try {
+            const response = await fetch(`midi/${e.data.filename}`);
+            if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+            const arrayBuffer = await response.arrayBuffer();
+            parseAndPlayMidiBuffer(arrayBuffer);
+        } catch (err) {
+            console.error(err);
+        }
+    } else if (e.data.type === 'play-midi-data') {
+        clearBuiltinVisualSequence();
+    try {
+        if (Array.isArray(e.data.data)) {
+            playMidiSequence(e.data.data);
+        } else {
+            parseAndPlayMidiBuffer(e.data.data);
+        }
+    } catch(err) {
+        console.error(err);
+    }
+    } else if (e.data.type === 'pause-midi') {
+        pauseMidiPlayback();
+    } else if (e.data.type === 'resume-midi') {
+        resumeMidiPlayback();
+    } else if (e.data.type === 'stop-midi') {
+        stopMidiPlayback();
+    }
+});
+
+function parseAndPlayMidiBuffer(arrayBuffer) {
+    const midi = new Midi(arrayBuffer);
+    const allNotes = [];
+    midi.tracks.forEach(track => {
+        track.notes.forEach(note => allNotes.push(note));
+    });
+    allNotes.sort((a, b) => a.time - b.time);
+    if (allNotes.length === 0) return;
+    playMidiSequence(allNotes);
+}
+
+const WHITE_NOTES  = ['C','D','E','F','G','A','B'];
+const BLACK_NOTES  = ['C#','D#','F#','G#','A#'];
+const LOWER_WHITE_KEYS = ['z','x','c','v','b','n','m'];
+const LOWER_BLACK_KEYS = ['s','d','g','h','j'];
+const UPPER_WHITE_KEYS = ['q','w','e','r','t','y','u'];
+const UPPER_BLACK_KEYS = ['2','3','5','6','7'];
+const TOP_C_KEY = 'i';
+
+function snapToKettlePitch(rawHz) {
+    const pitches = Object.values(PITCH);
+    return pitches.reduce((a, b) => Math.abs(b - rawHz) < Math.abs(a - rawHz) ? b : a);
+}
+
+function midiToFreq(midi) {
+    return snapToKettlePitch(440 * Math.pow(2, (midi - 69) / 12));
+}
+
+function generateNotes(baseOctave, octaveCount) {
+    const notes = {}, whiteOrder = [], blackMap = {};
+    const blackAfterWhite = [0, 1, 3, 4, 5];
+    const allWhiteKeys = [LOWER_WHITE_KEYS, UPPER_WHITE_KEYS];
+    const allBlackKeys = [LOWER_BLACK_KEYS, UPPER_BLACK_KEYS];
+
+    for (let oct = 0; oct < octaveCount; oct++) {
+        const octave = baseOctave + oct;
+        const baseMidi = (octave + 1) * 12;
+        const whiteKeys = allWhiteKeys[oct] || UPPER_WHITE_KEYS;
+        const blackKeys = allBlackKeys[oct] || UPPER_BLACK_KEYS;
+        const whiteOffset = oct * 7;
+
+        WHITE_NOTES.forEach((name, i) => {
+            const semitone = [0,2,4,5,7,9,11][i];
+            const id = `${name}${octave}`;
+            notes[id] = { freq: midiToFreq(baseMidi + semitone), white: true, label: id, key: whiteKeys[i] };
+            whiteOrder.push(id);
+        });
+
+        BLACK_NOTES.forEach((name, i) => {
+            const semitone = [1,3,6,8,10][i];
+            const id = `${name.replace('#','s')}${octave}`;
+            notes[id] = { freq: midiToFreq(baseMidi + semitone), white: false, label: `${name}${octave}`, key: blackKeys[i] };
+            blackMap[whiteOffset + blackAfterWhite[i]] = id;
+        });
+    }
+
+    const topOctave = baseOctave + octaveCount;
+    const topId = `C${topOctave}`;
+    notes[topId] = { freq: midiToFreq((topOctave+1)*12), white: true, label: topId,
+        key: octaveCount === 1 ? UPPER_WHITE_KEYS[0] : TOP_C_KEY };
+    whiteOrder.push(topId);
+
+    return { notes, whiteOrder, blackMap };
+}
+
+function getOctaveCount() { return window.innerWidth <= 600 ? 1 : 2; }
+
+let currentOctaveCount = getOctaveCount();
+let currentBaseOctave  = 4;
+let { notes: NOTES, whiteOrder: WHITE_KEY_ORDER, blackMap: BLACK_KEY_MAP } =
+    generateNotes(currentBaseOctave, currentOctaveCount);
+
+let freqToNote = {};
+function rebuildFreqMap() {
+    freqToNote = {};
+    for (const [name, note] of Object.entries(NOTES)) freqToNote[note.freq] = name;
+}
+rebuildFreqMap();
+
+const keyboardEl    = document.getElementById('keyboard');
+const octaveDownBtn = document.getElementById('octave-down');
+const octaveUpBtn   = document.getElementById('octave-up');
+
+function buildKeyboard() {
+    const whites = document.createElement('div'); whites.className = 'white-keys';
+    const blacks = document.createElement('div'); blacks.className = 'black-keys';
+
+    WHITE_KEY_ORDER.forEach(id => {
+        const n = NOTES[id];
+        const el = document.createElement('div');
+        el.className = 'white-key'; el.dataset.note = id;
+        el.innerHTML = `<span class="label">${n.label}</span><span class="hint">${n.key.toUpperCase()}</span>`;
+        whites.appendChild(el);
+    });
+
+    for (const [wi, id] of Object.entries(BLACK_KEY_MAP)) {
+        if (!id) continue;
+        const n = NOTES[id];
+        const el = document.createElement('div');
+        el.className = 'black-key'; el.dataset.note = id; el.dataset.afterWhite = wi;
+        el.innerHTML = `<span class="label">${n.label}</span><span class="hint">${n.key.toUpperCase()}</span>`;
+        blacks.appendChild(el);
+    }
+
+    keyboardEl.appendChild(whites);
+    keyboardEl.appendChild(blacks);
+    requestAnimationFrame(positionBlackKeys);
+}
+
+function positionBlackKeys() {
+    const wk = keyboardEl.querySelectorAll('.white-key');
+    if (!wk.length) return;
+    const ww = wk[0].offsetWidth + 2;
+    keyboardEl.querySelectorAll('.black-key').forEach(k => {
+        const bw = ww * 0.65;
+        k.style.width = bw + 'px';
+        k.style.left  = ((parseInt(k.dataset.afterWhite) + 1) * ww - bw / 2) + 'px';
+    });
+}
+
+const ACCENT_COLOR = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+
+function onNoteOn(noteName) {
+    const note = NOTES[noteName];
+    if (!note) return;
+    clearBuiltinVisualSequence();
+    sendNote(note.freq);
+    pushTrailEvent(note.freq, ACCENT_COLOR);
+    const el = document.querySelector(`[data-note="${noteName}"]`);
+    if (el) { el.classList.add('active'); spawnSmoke(el, ACCENT_COLOR); glowKey(el, ACCENT_COLOR); }
+}
+
+function onNoteOff(noteName) {
+    const el = document.querySelector(`[data-note="${noteName}"]`);
+    if (el) el.classList.remove('active');
+}
+
+function setupKeyboardListeners() {
+    keyboardEl.addEventListener('pointerdown', e => {
+        const k = e.target.closest('[data-note]');
+        if (!k) return;
+        e.preventDefault();
+        k.setPointerCapture(e.pointerId);
+        onNoteOn(k.dataset.note);
+    });
+    keyboardEl.addEventListener('pointerup',     e => { const k = e.target.closest('[data-note]'); if (k) onNoteOff(k.dataset.note); });
+    keyboardEl.addEventListener('pointercancel', e => { const k = e.target.closest('[data-note]'); if (k) onNoteOff(k.dataset.note); });
+    keyboardEl.addEventListener('contextmenu',   e => e.preventDefault());
+
+    document.addEventListener('keydown', e => {
+        // A focused range slider doesn't take letter keys, so only text entry blocks note playing
+        const isTextEntry = (e.target.tagName === 'INPUT' && e.target.type !== 'range') || e.target.tagName === 'SELECT';
+        if (isTextEntry || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+        const name = findNoteByKey(e.key.toLowerCase());
+        if (!name || activeNotes.has(name)) return;
+        e.preventDefault(); activeNotes.add(name); onNoteOn(name);
+    });
+    document.addEventListener('keyup', e => {
+        const name = findNoteByKey(e.key.toLowerCase());
+        if (!name) return; activeNotes.delete(name); onNoteOff(name);
+    });
+}
+
+function findNoteByKey(key) {
+    for (const [name, note] of Object.entries(NOTES)) if (note.key === key) return name;
+    return null;
+}
+
+function changeOctave(delta) {
+    const next = currentBaseOctave + delta;
+    const max  = 8 - currentOctaveCount;
+    if (next < 1 || next > max) return;
+    currentBaseOctave = next;
+    const gen = generateNotes(currentBaseOctave, currentOctaveCount);
+    NOTES = gen.notes; WHITE_KEY_ORDER = gen.whiteOrder; BLACK_KEY_MAP = gen.blackMap;
+    rebuildFreqMap(); activeNotes.clear(); keyboardEl.innerHTML = '';
+    buildKeyboard(); updateOctaveLabel();
+    requestAnimationFrame(() => { positionBlackKeys(); buildKeyPositionMap(); });
+}
+
+function updateOctaveLabel() {
+    const max = 8 - currentOctaveCount;
+    octaveDownBtn.disabled = currentBaseOctave <= 1;
+    octaveUpBtn.disabled   = currentBaseOctave >= max;
+    octaveDownBtn.innerHTML = octaveDownBtn.disabled ? '' : `&#9664;<br>C${currentBaseOctave - 1}`;
+    octaveUpBtn.innerHTML   = octaveUpBtn.disabled   ? '' : `C${currentBaseOctave + currentOctaveCount + 1}<br>&#9654;`;
+}
+
+octaveDownBtn.addEventListener('click', () => changeOctave(-1));
+octaveUpBtn.addEventListener('click',   () => changeOctave(1));
+
+function glowKey(el, color) {
+    el.classList.add('glow');
+    el.style.boxShadow = `inset 0 -6px 16px ${color}80, 0 0 12px ${color}40`;
+    requestAnimationFrame(() => requestAnimationFrame(() => { el.classList.remove('glow'); el.style.boxShadow = ''; }));
+}
+
+function spawnSmoke(el, color) {
+    const w = el.offsetWidth;
+    for (let i = 0, n = 2 + Math.floor(Math.random()*2); i < n; i++) {
+        const p = document.createElement('div');
+        p.className = 'smoke-particle';
+        p.style.background = color;
+        p.style.left = (w/2 - 8 + (Math.random()-0.5)*w*0.6) + 'px';
+        p.style.animationDelay    = (Math.random()*0.12) + 's';
+        p.style.animationDuration = (0.7 + Math.random()*0.4) + 's';
+        el.appendChild(p);
+        p.addEventListener('animationend', () => p.remove());
+    }
+}
+
+const canvas   = document.getElementById('note-trail');
+const trailCtx = canvas.getContext('2d');
+const events   = [];
+const TRAIL_MS = 8000;
+const NOTE_H   = 8;
+let animId = null, keyPosMap = {};
+
+function pushTrailEvent(freq, color) { events.push({ t: performance.now(), freq, color }); }
+
+function buildKeyPositionMap() {
+    keyPosMap = {};
+    const kr = keyboardEl.getBoundingClientRect();
+    for (const el of keyboardEl.querySelectorAll('[data-note]')) {
+        const r = el.getBoundingClientRect();
+        keyPosMap[el.dataset.note] = { left: r.left - kr.left, width: r.width };
+    }
+}
+
+function startTrailLoop() {
+    if (animId) return;
+    function draw() {
+        animId = requestAnimationFrame(draw);
+        const cr = canvas.getBoundingClientRect();
+        if (!cr.width || !cr.height) return;
+        const dpr = window.devicePixelRatio || 1;
+        const tw = Math.round(cr.width*dpr), th = Math.round(cr.height*dpr);
+        if (canvas.width !== tw || canvas.height !== th) {
+            canvas.width = tw; canvas.height = th;
+            trailCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+        const w = cr.width, h = cr.height;
+        trailCtx.clearRect(0, 0, w, h);
+        const kr = keyboardEl.getBoundingClientRect();
+        const kbOffset = kr.left - cr.left;
+        const now = performance.now();
+
+        while (events.length && now - events[0].t > TRAIL_MS) events.shift();
+
+        trailCtx.strokeStyle = 'rgba(255,255,255,0.03)'; trailCtx.lineWidth = 1;
+        for (const pos of Object.values(keyPosMap)) {
+            trailCtx.beginPath();
+            trailCtx.moveTo(kbOffset + pos.left, 0);
+            trailCtx.lineTo(kbOffset + pos.left, h);
+            trailCtx.stroke();
+        }
+
+        for (const ev of events) {
+            const name = freqToNote[ev.freq];
+            const pos  = name ? keyPosMap[name] : null;
+            if (!pos) continue;
+            const age = now - ev.t;
+            trailCtx.globalAlpha = Math.max(0.1, 1 - (age/TRAIL_MS)*0.85);
+            trailCtx.fillStyle   = ev.color;
+            trailCtx.beginPath();
+            trailCtx.roundRect(kbOffset + pos.left + 1, h - (age/TRAIL_MS)*h - NOTE_H, pos.width - 2, NOTE_H, 2);
+            trailCtx.fill();
+        }
+        trailCtx.globalAlpha = 1;
+    }
+    draw();
+}
+
+let midiAccess = null;
+const activeMidiNotes    = new Set();
+const disabledMidiDevices = new Set(JSON.parse(localStorage.getItem('kettlekeys_midi_disabled') || '[]'));
+
+async function initMIDI() {
+    if (!navigator.requestMIDIAccess) return;
+    const badge = document.getElementById('midi-status');
+    const panel = document.getElementById('midi-panel');
+    badge.style.display = 'inline';
+    badge.addEventListener('click', () => panel.classList.toggle('visible'));
+    try { midiAccess = await navigator.requestMIDIAccess(); bindMIDIInputs(); midiAccess.onstatechange = bindMIDIInputs; } catch {}
+}
+
+function bindMIDIInputs() {
+    let total = 0, active = 0;
+    for (const inp of midiAccess.inputs.values()) {
+        total++;
+        if (disabledMidiDevices.has(inp.id)) { inp.onmidimessage = null; }
+        else { inp.onmidimessage = handleMIDIMessage; active++; }
+    }
+    const badge = document.getElementById('midi-status');
+    badge.textContent = total === 0 ? 'MIDI' : active === total ? `MIDI (${total})` : `MIDI (${active}/${total})`;
+    const listEl = document.getElementById('midi-device-list');
+    if (!listEl) return;
+    listEl.innerHTML = '';
+    const inputs = [...midiAccess.inputs.values()];
+    if (!inputs.length) { listEl.innerHTML = '<div class="midi-no-devices">No MIDI devices detected</div>'; return; }
+    for (const inp of inputs) {
+        const row = document.createElement('label'); row.className = 'midi-device';
+        const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = !disabledMidiDevices.has(inp.id);
+        cb.addEventListener('change', () => {
+            disabledMidiDevices[cb.checked ? 'delete' : 'add'](inp.id);
+            localStorage.setItem('kettlekeys_midi_disabled', JSON.stringify([...disabledMidiDevices]));
+            bindMIDIInputs();
+        });
+        const lbl = document.createElement('span'); lbl.className = 'midi-device-label'; lbl.textContent = inp.name || inp.id;
+        row.appendChild(cb); row.appendChild(lbl); listEl.appendChild(row);
+    }
+}
+
+function handleMIDIMessage(e) {
+    const [status, note, velocity] = e.data;
+    const cmd  = status & 0xF0;
+    const freq = snapToKettlePitch(440 * Math.pow(2, (note - 69) / 12));
+    if (cmd === 0x90 && velocity > 0) {
+        clearBuiltinVisualSequence();
+        sendNote(freq); pushTrailEvent(freq, ACCENT_COLOR); activeMidiNotes.add(note);
+        const name = freqToNote[freq];
+        if (name) { const el = document.querySelector(`[data-note="${name}"]`); if (el) { el.classList.add('active'); spawnSmoke(el, ACCENT_COLOR); glowKey(el, ACCENT_COLOR); } }
+    } else if (cmd === 0x80 || (cmd === 0x90 && velocity === 0)) {
+        activeMidiNotes.delete(note);
+        const name = freqToNote[freq];
+        if (name) { const el = document.querySelector(`[data-note="${name}"]`); if (el) el.classList.remove('active'); }
+    }
+}
+
+window.addEventListener('resize', () => {
+    const n = getOctaveCount();
+    if (n !== currentOctaveCount) {
+        currentOctaveCount = n;
+        const gen = generateNotes(currentBaseOctave, currentOctaveCount);
+        NOTES = gen.notes; WHITE_KEY_ORDER = gen.whiteOrder; BLACK_KEY_MAP = gen.blackMap;
+        rebuildFreqMap(); activeNotes.clear(); keyboardEl.innerHTML = '';
+        buildKeyboard(); updateOctaveLabel();
+    }
+    requestAnimationFrame(() => { positionBlackKeys(); buildKeyPositionMap(); });
+});
+
+document.addEventListener('touchstart',   e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
+document.addEventListener('gesturestart', e => e.preventDefault(), { passive: false });
+let lastTouch = 0;
+document.addEventListener('touchend', e => { const n = Date.now(); if (n - lastTouch <= 300) e.preventDefault(); lastTouch = n; }, { passive: false });
+
+let isPlayingMidi = false;
+let isPausedMidi = false;
+let midiNotes = [];
+let midiNoteIndex = 0;
+let midiStartTime = 0;
+let midiPausedAtTime = 0;
+let midiSchedulerId = null;
+let midiTimeouts = [];
+const LOOKAHEAD_MS = 100;
+const INTERVAL_MS = 25;
+
+function midiScheduler() {
+    if (!isPlayingMidi) return;
+    const now = performance.now();
+    const currentAudioTime = now - midiStartTime;
+    
+    while (midiNoteIndex < midiNotes.length) {
+        const note = midiNotes[midiNoteIndex];
+        const noteTimeMs = note.time * 1000;
+        
+        if (noteTimeMs < currentAudioTime + LOOKAHEAD_MS) {
+            const delayMs = Math.max(0, noteTimeMs - currentAudioTime);
+            const durMs = Math.max(50, note.duration * 1000);
+            const freq = snapToKettlePitch(440 * Math.pow(2, (note.midi - 69) / 12));
+            
+            const tid = setTimeout(() => {
+                if (!isPlayingMidi) return;
+                sendNote(freq, durMs);
+                pushTrailEvent(freq, ACCENT_COLOR);
+                const name = freqToNote[freq];
+                if (name) {
+                    const el = document.querySelector(`[data-note="${name}"]`);
+                    if (el) { el.classList.add('active'); spawnSmoke(el, ACCENT_COLOR); glowKey(el, ACCENT_COLOR); }
+                }
+            }, delayMs);
+            
+            const offTid = setTimeout(() => {
+                if (!isPlayingMidi) return;
+                const name = freqToNote[freq];
+                if (name) {
+                    const el = document.querySelector(`[data-note="${name}"]`);
+                    if (el) el.classList.remove('active');
+                }
+            }, delayMs + durMs);
+            
+            midiTimeouts.push(tid, offTid);
+            midiNoteIndex++;
+        } else {
+            break;
+        }
+    }
+    
+    if (midiNoteIndex < midiNotes.length) {
+        midiSchedulerId = setTimeout(midiScheduler, INTERVAL_MS);
+    } else {
+        const lastNote = midiNotes[midiNotes.length - 1];
+        const endWait = Math.max(0, (lastNote.time + lastNote.duration) * 1000 - currentAudioTime);
+        midiSchedulerId = setTimeout(() => stopMidiPlayback(), endWait + 100);
+    }
+}
+
+function playMidiSequence(notes) {
+    stopMidiPlayback();
+    isPlayingMidi = true;
+    isPausedMidi = false;
+    midiNotes = notes;
+    midiNoteIndex = 0;
+    midiStartTime = performance.now() + 200;
+    window.parent.postMessage({ type: 'midi-state-change', state: 'playing' }, '*');
+    midiScheduler();
+}
+
+function pauseMidiPlayback() {
+    isPlayingMidi = false;
+    isPausedMidi = true;
+    midiPausedAtTime = performance.now() - midiStartTime;
+    clearTimeout(midiSchedulerId);
+    midiTimeouts.forEach(clearTimeout);
+    midiTimeouts = [];
+    
+    const pausedTimeSec = midiPausedAtTime / 1000;
+    while (midiNoteIndex > 0 && midiNotes[midiNoteIndex - 1].time >= pausedTimeSec) {
+        midiNoteIndex--;
+    }
+    window.parent.postMessage({ type: 'midi-state-change', state: 'paused' }, '*');
+    sendNote(1, 10);
+    document.querySelectorAll('.white-key.active, .black-key.active').forEach(el => el.classList.remove('active'));
+}
+
+function resumeMidiPlayback() {
+    isPlayingMidi = true;
+    isPausedMidi = false;
+    midiStartTime = performance.now() - midiPausedAtTime;
+    window.parent.postMessage({ type: 'midi-state-change', state: 'playing' }, '*');
+    midiScheduler();
+}
+
+function stopMidiPlayback() {
+    isPlayingMidi = false;
+    isPausedMidi = false;
+    clearTimeout(midiSchedulerId);
+    midiTimeouts.forEach(clearTimeout);
+    midiTimeouts = [];
+    window.parent.postMessage({ type: 'midi-state-change', state: 'stopped' }, '*');
+    sendNote(1, 10);
+    document.querySelectorAll('.white-key.active, .black-key.active').forEach(el => el.classList.remove('active'));
+}
+
+buildKeyboard();
+updateOctaveLabel();
+</script>
+</body>
+</html>

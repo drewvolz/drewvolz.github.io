@@ -1,0 +1,639 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>EKG Kettle Buzz Demo - Unified Player</title>
+  <style>
+    :root {
+      --bg: #1a1a1a;
+      --surface-hover: rgba(255, 255, 255, 0.06);
+      --text: #f5f5f5;
+      --text-muted: #777;
+      --accent: #4a9eff;
+      --standby: #ff9f4a;
+      --success: #4caf50;
+      --border: rgba(255, 255, 255, 0.08);
+    }
+    
+    * { box-sizing: border-box; }
+
+    @keyframes scanline {
+      0% { transform: translateY(-100%); opacity: 0; }
+      50% { opacity: 0.05; }
+      100% { transform: translateY(100%); opacity: 0; }
+    }
+
+    @keyframes powerup {
+      0% { background: var(--accent); opacity: 1; }
+      100% { background: transparent; opacity: 0; }
+    }
+
+    @keyframes eq {
+      0%, 100% { height: 3px; }
+      50% { height: 12px; }
+    }
+
+    @keyframes flashActive {
+      0% { background: rgba(74, 158, 255, 0.25); }
+      100% { background: transparent; }
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: ui-monospace, 'Cascadia Code', 'Source Code Pro', Menlo, Monaco, Consolas, monospace;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+      border: 1px solid #2d2d2d;
+    }
+
+    .chassis-header {
+      font-size: 0.6rem;
+      padding: 0.4rem 0.75rem;
+      background: rgba(0,0,0,0.6);
+      border-bottom: 1px solid #2d2d2d;
+      color: var(--text-muted);
+      letter-spacing: 1px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      z-index: 10;
+    }
+
+    .power-flash {
+      position: absolute;
+      inset: 0;
+      z-index: 100;
+      pointer-events: none;
+      display: none;
+    }
+    .power-flash.active { display: block; animation: powerup 0.6s ease-out forwards; }
+
+    .demo-wrapper {
+      position: relative;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 0; 
+      transition: all 0.4s ease;
+      filter: sepia(0.5) saturate(0.5) brightness(0.7);
+      pointer-events: none;
+      min-height: 0;
+    }
+
+    .demo-wrapper.active {
+      filter: none;
+      pointer-events: auto;
+    }
+
+    .demo-wrapper::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(transparent, var(--standby), transparent);
+      height: 100%;
+      width: 100%;
+      animation: scanline 4s infinite linear;
+      pointer-events: none;
+    }
+    .demo-wrapper.active::before { display: none; }
+
+    .player-deck {
+      width: 100%;
+      background: transparent;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      flex: 1 1 auto;
+    }
+
+    .tracklist-scroll {
+      flex: 1;
+      overflow-y: auto;
+      min-height: 0;
+    }
+
+    .tracklist-scroll::-webkit-scrollbar {
+      width: 4px;
+    }
+    .tracklist-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .tracklist-scroll::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.1);
+    }
+    .tracklist-scroll::-webkit-scrollbar-thumb:hover {
+      background: var(--accent);
+    }
+
+    .track-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 0.8rem 1rem;
+      border-bottom: 1px solid var(--border);
+      cursor: pointer;
+      transition: background 0.15s ease;
+      user-select: none;
+    }
+
+    .track-row:hover {
+      background: var(--surface-hover);
+    }
+
+    .track-row.active-midi {
+      background: rgba(74, 158, 255, 0.05);
+      border-left: 3px solid var(--accent);
+      padding-left: calc(1rem - 3px);
+    }
+
+    .track-row.flash-builtin {
+      animation: flashActive 0.4s ease-out;
+    }
+
+    .track-info {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      font-size: 0.75rem;
+      flex: 1;
+      min-width: 0;
+    }
+
+    .track-name {
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-right: 0.5rem;
+    }
+
+    .track-tag {
+      font-size: 0.55rem;
+      letter-spacing: 0.5px;
+      padding: 0.1rem 0.35rem;
+      border-radius: 3px;
+      flex-shrink: 0;
+      font-weight: 600;
+      min-width: 3rem;
+      text-align: center;
+    }
+    /* Every tag uses solid text, a 0.25 border and a 0.06 fill in its own hue */
+    .tag-builtin {
+      color: #91d185;
+      border: 1px solid rgba(145, 209, 133, 0.25);
+      background: rgba(145, 209, 133, 0.06);
+    }
+    .tag-midi {
+      color: #b57cff;
+      border: 1px solid rgba(181, 124, 255, 0.25);
+      background: rgba(181, 124, 255, 0.06);
+    }
+    .tag-upload {
+      color: var(--accent);
+      border: 1px solid rgba(74, 158, 255, 0.25);
+      background: rgba(74, 158, 255, 0.06);
+    }
+
+    .track-controls {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      flex-shrink: 0;
+      width: 36px; 
+    }
+
+    .eq-visualizer {
+      display: flex;
+      align-items: flex-end;
+      gap: 2px;
+      height: 12px;
+      width: 13px;
+      margin-right: 0.2rem;
+      flex-shrink: 0;
+      visibility: hidden;
+    }
+    .track-row.active-midi.playing .eq-visualizer { 
+      visibility: visible; 
+    }
+    .eq-bar {
+      width: 3px;
+      background: var(--accent);
+      border-radius: 1px;
+      animation: eq 0.6s infinite ease-in-out alternate;
+      animation-play-state: paused;
+    }
+    .track-row.active-midi.playing .eq-bar {
+      animation-play-state: running;
+    }
+    .eq-bar:nth-child(2) { animation-delay: 0.2s; }
+    .eq-bar:nth-child(3) { animation-delay: 0.4s; }
+
+  .ctrl-btn {
+    background: rgba(0, 0, 0, 0.3);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    width: 28px;
+    height: 22px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: inherit;
+    font-size: 0.65rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    padding: 0;
+    color: var(--text-muted);
+  }
+  .track-row:hover .ctrl-btn {
+    border-color: rgba(255, 255, 255, 0.2);
+    color: var(--text);
+  }
+
+  .track-row.active-midi.playing .ctrl-btn.btn-pause {
+    border-color: rgba(255, 159, 74, 0.4);
+    color: var(--standby);
+    background: rgba(255, 159, 74, 0.05);
+  }
+  .track-row.active-midi.paused .ctrl-btn.btn-play {
+    border-color: rgba(76, 175, 80, 0.4);
+    color: var(--success);
+    background: rgba(76, 175, 80, 0.05);
+  }
+  .upload-sticky-bar .ctrl-btn.btn-upload {
+    color: var(--accent);
+    border-color: rgba(74, 158, 255, 0.2);
+    font-size: 0.85rem;
+    font-weight: 700;
+    line-height: 1;
+  }
+  .upload-sticky-bar:hover .ctrl-btn.btn-upload {
+    border-color: var(--accent);
+    background: rgba(74, 158, 255, 0.05);
+  }
+
+    .upload-sticky-bar {
+      background: rgba(0, 0, 0, 0.2);
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+    }
+    .upload-sticky-bar .track-name {
+      color: var(--accent);
+    }
+
+    #log {
+      display: none;
+      padding: 0.75rem 1rem;
+      height: 2.2rem;
+      color: var(--standby);
+      font-size: 0.6rem;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      opacity: 0.6;
+      transition: all 0.3s;
+      flex-shrink: 0;
+      width: 100%;
+    }
+    .demo-wrapper.active #log {
+      color: var(--accent);
+      opacity: 1;
+    }
+  </style>
+</head>
+<body>
+  <div class="power-flash" id="flash"></div>
+  <div class="chassis-header">
+    <span>SOUNDS</span>
+    <span id="status-tag">STANDBY</span>
+  </div>
+
+  <div class="demo-wrapper" id="wrapper">
+    <div class="player-deck">
+      
+      <div class="tracklist-scroll" id="scroll-container">
+        <div class="track-row builtin-track" data-cmd="buz chime">
+          <div class="track-info">
+            <div class="eq-visualizer"><div class="eq-bar"></div><div class="eq-bar"></div><div class="eq-bar"></div></div>
+            <span class="track-name">Chime</span>
+          </div>
+          <span class="track-tag tag-builtin">CHIME</span>
+          <div class="track-controls">
+            <button class="ctrl-btn btn-play">▶</button>
+          </div>
+        </div>
+
+        <div class="track-row builtin-track" data-cmd="buz sos">
+          <div class="track-info">
+            <div class="eq-visualizer"><div class="eq-bar"></div><div class="eq-bar"></div><div class="eq-bar"></div></div>
+            <span class="track-name">SOS</span>
+          </div>
+          <span class="track-tag tag-builtin">CHIME</span>
+          <div class="track-controls">
+            <button class="ctrl-btn btn-play">▶</button>
+          </div>
+        </div>
+
+        <div class="track-row builtin-track" data-cmd="buz rick">
+          <div class="track-info">
+            <div class="eq-visualizer"><div class="eq-bar"></div><div class="eq-bar"></div><div class="eq-bar"></div></div>
+            <span class="track-name">Rickroll</span>
+          </div>
+          <span class="track-tag tag-builtin">CHIME</span>
+          <div class="track-controls">
+            <button class="ctrl-btn btn-play">▶</button>
+          </div>
+        </div>
+
+        <div class="track-row midi-track" data-file="la-donna-e-mobile.mid">
+          <div class="track-info">
+            <div class="eq-visualizer"><div class="eq-bar"></div><div class="eq-bar"></div><div class="eq-bar"></div></div>
+            <span class="track-name">La donna e mobile</span>
+          </div>
+          <span class="track-tag tag-midi">MIDI</span>
+          <div class="track-controls">
+            <button class="ctrl-btn btn-play">▶</button>
+          </div>
+        </div>
+
+        <div class="track-row midi-track" data-file="fur-elise.mid">
+          <div class="track-info">
+            <div class="eq-visualizer"><div class="eq-bar"></div><div class="eq-bar"></div><div class="eq-bar"></div></div>
+            <span class="track-name">Fur Elise</span>
+          </div>
+          <span class="track-tag tag-midi">MIDI</span>
+          <div class="track-controls">
+            <button class="ctrl-btn btn-play">▶</button>
+          </div>
+        </div>        
+        <div class="track-row midi-track" data-file="nokia.mid">
+          <div class="track-info">
+            <div class="eq-visualizer"><div class="eq-bar"></div><div class="eq-bar"></div><div class="eq-bar"></div></div>
+            <span class="track-name">Nokia ringtone</span>
+          </div>
+          <span class="track-tag tag-midi">MIDI</span>
+          <div class="track-controls">
+            <button class="ctrl-btn btn-play">▶</button>
+          </div>
+        </div>
+
+        <div class="track-row midi-track" data-file="bwv-988.mid">
+          <div class="track-info">
+            <div class="eq-visualizer"><div class="eq-bar"></div><div class="eq-bar"></div><div class="eq-bar"></div></div>
+            <span class="track-name">BWV 988: IV. Variation 3</span>
+          </div>
+          <span class="track-tag tag-midi">MIDI</span>
+          <div class="track-controls">
+            <button class="ctrl-btn btn-play">▶</button>
+          </div>
+        </div>   
+      </div>
+
+      <div class="track-row upload-sticky-bar" id="upload-row">
+        <div class="track-info">
+          <div class="eq-visualizer"><div class="eq-bar"></div><div class="eq-bar"></div><div class="eq-bar"></div></div>
+          <span class="track-name">Upload MIDI</span>
+        </div>
+        <input type="file" id="midi-upload" accept=".mid,audio/midi" style="display:none">
+      </div>
+    </div>
+    
+    <div id="log">Not connected</div>
+  </div>
+
+<script>
+  const logDiv = document.getElementById('log');
+  const statusTag = document.getElementById('status-tag');
+  const flash = document.getElementById('flash');
+  const midiUploadInput = document.getElementById('midi-upload');
+  const uploadRow = document.getElementById('upload-row');
+  const scrollContainer = document.getElementById('scroll-container');
+
+  let currentActiveMidiRow = null;
+  let lastPlayRequestTime = 0;
+  let builtinTimeout = null;
+
+const BUILTIN_DURATIONS = {
+    'buz chime': 700,
+    'buz sos': 3100,
+    'buz rick': 5600,
+  };
+
+  const log = (msg) => { logDiv.textContent = msg; };
+
+  window.parent.postMessage({ type: 'resize', id: 'buzz-frame', height: 415 }, '*');
+
+  const clearActiveMidi = () => {
+    if (builtinTimeout) {
+      clearTimeout(builtinTimeout);
+      builtinTimeout = null;
+    }
+    if (currentActiveMidiRow) {
+      currentActiveMidiRow.classList.remove('active-midi', 'playing', 'paused');
+      const btn = currentActiveMidiRow.querySelector('.ctrl-btn');
+      if (btn) {
+        btn.textContent = '▶';
+        btn.className = 'ctrl-btn btn-play';
+      }
+      currentActiveMidiRow = null;
+    }
+  };
+
+  // --- Built-in Track Handler ---
+  document.querySelectorAll('.builtin-track').forEach(row => {
+    row.addEventListener('click', () => {
+      const cmd = row.dataset.cmd;
+
+      if (currentActiveMidiRow === row) {
+        log(`→ INTERRUPT / STOP`);
+        window.parent.postMessage({ type: 'cmd', cmd: 'buz stop' }, '*');
+        window.parent.postMessage({ type: 'stop-builtin-visual' }, '*');
+        clearActiveMidi();
+        return;
+      }
+
+      if (currentActiveMidiRow && currentActiveMidiRow.classList.contains('playing')) {
+        window.parent.postMessage({ type: 'pause-midi' }, '*');
+      }
+      
+      clearActiveMidi();
+
+      currentActiveMidiRow = row;
+      row.classList.add('active-midi', 'playing');
+      
+      const btn = row.querySelector('.ctrl-btn');
+      if (btn) {
+        btn.textContent = '❙❙';
+        btn.className = 'ctrl-btn btn-pause';
+      }
+
+      log(`→ ${cmd}`);
+      window.parent.postMessage({ type: 'cmd', cmd: cmd }, '*');
+      window.parent.postMessage({ type: 'play-builtin-visual', cmd: cmd }, '*');
+      
+      row.classList.remove('flash-builtin');
+      void row.offsetWidth; 
+      row.classList.add('flash-builtin');
+
+      const duration = BUILTIN_DURATIONS[cmd] || 2000;
+      builtinTimeout = setTimeout(() => {
+        clearActiveMidi();
+      }, duration);
+    });
+  });
+
+  // --- Unified Controller Binder ---
+  const setupMidiControls = (row, startAction) => {
+    row.addEventListener('click', () => {
+      if (currentActiveMidiRow === row) {
+        if (row.classList.contains('playing')) {
+          window.parent.postMessage({ type: 'pause-midi' }, '*');
+          log(`→ PAUSE`);
+        } else {
+          window.parent.postMessage({ type: 'resume-midi' }, '*');
+          log(`→ RESUME`);
+        }
+        return;
+      }
+      
+      clearActiveMidi();
+      currentActiveMidiRow = row;
+      row.classList.add('active-midi', 'playing');
+      row.classList.remove('paused');
+      
+      const btn = row.querySelector('.ctrl-btn');
+      if (btn) {
+        btn.textContent = '❙❙';
+        btn.className = 'ctrl-btn btn-pause';
+      }
+      lastPlayRequestTime = Date.now();
+      startAction();
+    });
+  };
+
+  document.querySelectorAll('.midi-track').forEach(row => {
+    setupMidiControls(row, () => {
+      const filename = row.dataset.file;
+      window.parent.postMessage({ type: 'play-midi-url', filename }, '*');
+      log(`→ PLAY ${filename}`);
+    });
+  });
+
+  uploadRow.addEventListener('click', () => {
+    midiUploadInput.click();
+  });
+
+  midiUploadInput.addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    try {
+      const arrayBuffer = await file.arrayBuffer();
+      
+      const dynamicRow = document.createElement('div');
+      dynamicRow.className = 'track-row midi-track';
+      dynamicRow.innerHTML = `
+        <div class="track-info">
+          <div class="eq-visualizer"><div class="eq-bar"></div><div class="eq-bar"></div><div class="eq-bar"></div></div>
+          <span class="track-name">${file.name}</span>
+        </div>
+        <span class="track-tag tag-upload">UPLOAD</span>
+        <div class="track-controls">
+          <button class="ctrl-btn btn-play">▶</button>
+        </div>
+      `;
+      
+      scrollContainer.appendChild(dynamicRow);
+      
+      setupMidiControls(dynamicRow, () => {
+        window.parent.postMessage({ type: 'play-midi-data', data: arrayBuffer }, '*');
+        log(`→ PLAY ${file.name}`);
+      });
+      
+      clearActiveMidi();
+      currentActiveMidiRow = dynamicRow;
+      dynamicRow.classList.add('active-midi', 'playing');
+      
+      const btn = dynamicRow.querySelector('.ctrl-btn');
+      if (btn) {
+        btn.textContent = '❙❙';
+        btn.className = 'ctrl-btn btn-pause';
+      }
+
+      lastPlayRequestTime = Date.now();
+
+      window.parent.postMessage({ type: 'play-midi-data', data: arrayBuffer }, '*');
+      log(`→ UPLOAD & PLAY ${file.name}`);
+
+      dynamicRow.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+    } catch(err) {
+      console.error(err);
+      log('UPLOAD FAILED');
+    } finally {
+      e.target.value = '';
+    }
+  });
+
+  document.addEventListener('keydown', e => {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    window.parent.postMessage({ type: 'keydown', key: e.key, metaKey: e.metaKey, ctrlKey: e.ctrlKey, altKey: e.altKey, repeat: e.repeat }, '*');
+  });
+
+  document.addEventListener('keyup', e => {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    window.parent.postMessage({ type: 'keyup', key: e.key }, '*');
+  });
+
+  window.addEventListener('message', (e) => {
+    if (e.data.type === 'connected') {
+      document.getElementById('wrapper').classList.add('active');
+      statusTag.textContent = 'CONNECTED';
+      statusTag.style.color = 'var(--accent)';
+      log(`READY: ${e.data.name.toUpperCase()}`);
+      
+      flash.classList.add('active');
+      setTimeout(() => flash.classList.remove('active'), 600);
+      
+    } else if (e.data.type === 'disconnected') {
+      document.getElementById('wrapper').classList.remove('active');
+      statusTag.textContent = 'STANDBY';
+      statusTag.style.color = '';
+      clearActiveMidi();
+      log('AWAITING_SIGNAL');
+      
+    } else if (e.data.type === 'midi-state-change') {
+      const state = e.data.state;
+      
+      if (!currentActiveMidiRow || currentActiveMidiRow.classList.contains('builtin-track')) return;
+
+      const btn = currentActiveMidiRow.querySelector('.ctrl-btn');
+
+      if (state === 'playing') {
+        currentActiveMidiRow.classList.add('playing');
+        currentActiveMidiRow.classList.remove('paused');
+        if (btn) {
+          btn.textContent = '❙❙';
+          btn.className = 'ctrl-btn btn-pause';
+        }
+      } else if (state === 'paused') {
+        currentActiveMidiRow.classList.remove('playing');
+        currentActiveMidiRow.classList.add('paused');
+        if (btn) {
+          btn.textContent = '▶';
+          btn.className = 'ctrl-btn btn-play';
+        }
+      } else if (state === 'stopped') {
+        if (Date.now() - lastPlayRequestTime < 500) return;
+        clearActiveMidi();
+      }
+    }
+  });
+</script>
+</body>
+</html>

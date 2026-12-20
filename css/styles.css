@@ -3,6 +3,7 @@
 html {
     font-size: 1.1rem;
     line-height: 1.6;
+    scrollbar-gutter: stable;
 }
 
 body {
@@ -163,11 +164,18 @@ a:hover {
     min-height: 100%;
 }
 
+.site-footer {
+    grid-area: footer;
+    padding-bottom: 2em;
+}
+
 .main {
     display: flex;
     flex-direction: column;
     padding: 2em;
-    max-width: 800px;
+    width: 100%;
+    /* border-box: keep an 800px content area inside the padding */
+    max-width: calc(800px + 4em);
     margin: 0 auto;
 }
 
