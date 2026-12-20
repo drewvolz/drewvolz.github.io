@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // watch-and-serve.mjs
-// Watches all markdown files in content/ and restarts the server on change
+// Serves the site, and rebuilds posts and reloads the browser when content/
+// markdown or the post template changes. http.server reads files on every
+// request, so the server itself never needs restarting.
 
 import { spawn, execSync } from 'child_process';
 import { watch } from 'fs';
@@ -16,13 +18,12 @@ const CONTENT_DIR = join(ROOT_DIR, 'content');
 const PORT = 8000;
 
 let serverProcess = null;
-let restarting = false;
 
 function log(...args) {
   if (VERBOSE) console.log(...args);
 }
 
-function isServerRunning() {
+function isPortInUse() {
   try {
     execSync(`lsof -i :${PORT} | grep LISTEN`, { stdio: 'ignore' });
     return true;
@@ -31,19 +32,19 @@ function isServerRunning() {
   }
 }
 
-function killServer() {
-  try {
-    execSync('sudo pkill -f http.serv');
-    log('Killed existing http.server');
-  } catch (e) {
-    log('No server to kill');
-  }
-}
-
 function buildPosts() {
   log('Building posts...');
   const buildScript = join(__dirname, 'build-posts.mjs');
-  execSync(`node ${buildScript}`, { cwd: ROOT_DIR, stdio: 'inherit' });
+  try {
+    execSync(`node ${buildScript}`, { cwd: ROOT_DIR, stdio: 'inherit' });
+  } catch {
+    // build-posts.mjs already printed the error; keep serving and watching
+    console.error('[dev] Post build failed; fix the error and save again.');
+  }
+}
+
+function rebuildAndReload() {
+  buildPosts();
   log('Sending reload signal to browsers...');
   broadcastReload();
 }
@@ -55,34 +56,51 @@ function startServer() {
     stdio: VERBOSE ? 'inherit' : 'ignore',
     detached: false,
   });
+  serverProcess.on('exit', code => {
+    console.error(`[dev] http.server exited (code ${code})`);
+    process.exit(1);
+  });
   log(`Server started on port ${PORT}`);
-}
-
-function restartServer() {
-  if (restarting) return;
-  restarting = true;
-  if (isServerRunning()) {
-    killServer();
-  }
-  buildPosts();
-  startServer();
-  broadcastReload();
-  restarting = false;
 }
 
 function watchMarkdown(dir) {
   watch(dir, { recursive: true }, (eventType, filename) => {
     if (filename && filename.endsWith('.md')) {
       log(`Detected change: ${filename}`);
-      restartServer();
+      rebuildAndReload();
     }
   });
   log(`Watching ${dir} for markdown changes...`);
 }
 
+function watchPostTemplate() {
+  watch(join(__dirname, 'post-template.html'), () => {
+    log('Detected change: post-template.html');
+    rebuildAndReload();
+  });
+}
+
+// Stop only the server this script started
+function stopServer() {
+  if (serverProcess) {
+    serverProcess.removeAllListeners('exit');
+    serverProcess.kill();
+  }
+}
+process.on('exit', stopServer);
+process.on('SIGINT', () => process.exit(0));
+process.on('SIGTERM', () => process.exit(0));
+
+if (isPortInUse()) {
+  console.error(`[dev] Port ${PORT} is already in use. Stop that server first (lsof -i :${PORT}).`);
+  process.exit(1);
+}
+
 // Initial build and server start
-restartServer();
+buildPosts();
+startServer();
 watchMarkdown(CONTENT_DIR);
+watchPostTemplate();
 console.log(`[dev] Live reload WebSocket running on ws://localhost:${WS_PORT}`);
 
 // Keep process alive

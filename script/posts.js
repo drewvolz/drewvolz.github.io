@@ -59,7 +59,7 @@ function createPostCardHTML(post) {
     const h2 = document.createElement('h2')
     h2.classList.add('post-card-title')
     const titleLink = document.createElement('a')
-    titleLink.href = `./post.html?post=${post.id}`
+    titleLink.href = `./${post.id}/`
     titleLink.textContent = post.title
     h2.appendChild(titleLink)
 
@@ -167,6 +167,9 @@ function fetchPosts() {
         .then(data => {
             allPosts = data.posts || []
             allTags = data.tags || []
+            // Post pages link their tags here as ?tag=<id>
+            const tagFromUrl = new URLSearchParams(window.location.search).get('tag')
+            if (allTags.some(t => t.id === tagFromUrl)) activeTag = tagFromUrl
             renderTagFilters()
             renderPosts()
         })
