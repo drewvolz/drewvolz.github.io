@@ -112,6 +112,7 @@
 }
 
 .post-card {
+  position: relative;
   padding: 1.25rem;
   background: var(--example-bg);
   border-radius: 8px;
@@ -164,6 +165,13 @@
 .post-card-title a {
   border-bottom: none !important;
   transition: color 0.2s ease;
+}
+
+/* Stretch the title link over the whole card so the excerpt is clickable too */
+.post-card-title a::after {
+  content: '';
+  position: absolute;
+  inset: 0;
 }
 
 .post-card-title a:hover {
