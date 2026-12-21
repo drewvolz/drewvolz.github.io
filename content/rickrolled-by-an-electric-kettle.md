@@ -1,6 +1,6 @@
 ---
 title: Rickrolled by an electric kettle
-date: 2026-12-19
+date: 2026-03-22
 tags: [music, kettle]
 excerpt: Turn your Fellow Stagg EKG Pro into a synthesizer
 published: true
