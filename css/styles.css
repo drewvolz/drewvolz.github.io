@@ -203,18 +203,42 @@ a:hover {
     font-size: 1.25rem;
 }
 
-/* posts */
+/* posts and github link lists */
 
-#posts-container > ul {
+#posts-container > ul,
+#gh-activity > ul {
     list-style: none;
     padding-inline-start: 0px;
 }
 
-#posts-container li {
+#posts-container li,
+#gh-activity li {
     display: flex;
     align-items: baseline;
     gap: 0.75rem;
 }
+
+#posts-container li + li,
+#gh-activity li + li {
+    margin-top: 0.5rem;
+}
+
+/* Underline the text rather than the box so wrapped titles are underlined on every line */
+#posts-container li a,
+#gh-activity li a {
+    border-bottom: none;
+    text-decoration-line: underline;
+    text-decoration-thickness: 2px;
+    text-decoration-color: rgba(255, 255, 255, 0.5);
+    text-underline-offset: 0.3em;
+}
+
+#posts-container li a:hover,
+#gh-activity li a:hover {
+    text-decoration-color: rgba(255, 255, 255, 0.87);
+}
+
+/* posts */
 
 #posts-container time {
     flex-shrink: 0;
@@ -223,14 +247,23 @@ a:hover {
     color: rgba(255, 255, 255, 0.6);
 }
 
+/* Stack the date above the title so titles get the full width on phones */
+@media (max-width: 499px) {
+    #posts-container li {
+        flex-direction: column;
+        gap: 0.1rem;
+    }
+
+    #posts-container li + li {
+        margin-top: 1rem;
+    }
+}
+
 /* github */
 
 #gh-activity li .fas.fa-code-pull-request {
+    flex-shrink: 0;
     color: rgb(80,29,175);
-}
-
-#gh-activity > ul > li > a {
-    display: inline-block;
 }
 
 #gh-activity > ul > li > a::first-letter {
@@ -243,11 +276,6 @@ a:hover {
 
 #gh-activity-container.visible {
     display: block;
-}
-
-#gh-activity > ul {
-    list-style: none;
-    padding-inline-start: 0px;
 }
 
 #player-container {
