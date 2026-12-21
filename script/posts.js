@@ -1,4 +1,4 @@
-const postsJsonPath = '../data/posts.json'
+const postsJsonPath = '/data/posts.json'
 const postsListSelector = '#posts-list'
 const tagFiltersSelector = '#tag-filters'
 const searchInputSelector = '#search-input'
@@ -23,6 +23,13 @@ function formatDate(dateString) {
         month: 'short',
         day: 'numeric'
     })
+}
+
+// Year first with a two-digit day (e.g., "2026 Mar 09") so dates line up in a column
+function formatListDate(dateString) {
+    const [year, month, day] = dateString.split('-')
+    const monthName = new Date(year, month - 1, day).toLocaleDateString('en-US', { month: 'short' })
+    return `${year} ${monthName} ${day}`
 }
 
 function createPostCardHTML(post) {
@@ -59,7 +66,7 @@ function createPostCardHTML(post) {
     const h2 = document.createElement('h2')
     h2.classList.add('post-card-title')
     const titleLink = document.createElement('a')
-    titleLink.href = `./${post.id}/`
+    titleLink.href = `/posts/${post.id}/`
     titleLink.textContent = post.title
     h2.appendChild(titleLink)
 
@@ -73,6 +80,22 @@ function createPostCardHTML(post) {
     article.appendChild(excerpt)
 
     return article
+}
+
+function createPostListItem(post) {
+    const item = document.createElement('li')
+
+    const date = document.createElement('time')
+    date.setAttribute('datetime', post.date)
+    date.textContent = formatListDate(post.date)
+
+    const link = document.createElement('a')
+    link.href = `/posts/${post.id}/`
+    link.textContent = post.title
+
+    item.append(date, link)
+
+    return item
 }
 
 function renderTagFilters() {
@@ -142,8 +165,9 @@ function renderPosts() {
     } else {
         if (noResultsEl) noResultsEl.style.display = 'none'
         filtered.forEach(post => {
-            const card = createPostCardHTML(post)
-            postsList.appendChild(card)
+            // The homepage lists titles in a <ul>; the posts page shows full cards
+            const isTitleList = postsList.tagName === 'UL'
+            postsList.appendChild(isTitleList ? createPostListItem(post) : createPostCardHTML(post))
         })
     }
 }
